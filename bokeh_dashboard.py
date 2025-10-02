@@ -1,25 +1,26 @@
 from bokeh.io import curdoc
 from bokeh.layouts import column, row
-from bokeh.models import ColumnDataSource, HoverTool, Div, Dropdown
+from bokeh.models import ColumnDataSource, Select, HoverTool, Div, Dropdown
 from bokeh.plotting import figure
+import pandas as pd
 import json
 import os
 
-file_path = os.path.join("data", "dashboard_data.json")
+file_path = os.path.join("data", "dashboard_data.csv")
 
 try:
-    with open(file_path, 'r') as f:
-        data = json.load(f)
+    df = pd.read_csv(file_path, na_values=["", " ", "NA", "NaN"])
+    df = df.where(pd.notnull(df), 0)
 except FileNotFoundError:
-    print("Error: dashboard_data.json not found. Run preprocess_dashboard.py first.")
+    print("Error: dashboard_data.csv not found. Run preprocess_dashboard.py first.")
     exit(1)
 
-months = data['months']
-overall_avg = data['overall_avg']
-zipcode_data = data['zipcode_data']
 
-# Get available zipcodes
-available_zipcodes = sorted(zipcode_data.keys())
+
+months = df['Month'].tolist()
+overall_avg = df['ALL'].tolist()
+available_zipcodes = [col for col in df.columns if col not in ['Month', 'ALL']]
+zipcode_data = {zip: df[zip].tolist() for zip in available_zipcodes}
 
 print(f"Loaded data: {len(months)} months, {len(available_zipcodes)} zipcodes")
 
@@ -52,12 +53,13 @@ title_div = Div(
 
 # Create plot
 plot = figure(
-    title="Monthly Average Response Time",
+    title="Monthly Average Response Time (Create to Close)",
     x_axis_label="Month",
     y_axis_label="Response Time (Hours)",
     x_range=months,
     height=500,
     width=800,
+    tools="pan,wheel_zoom,box_zoom,reset,save"
 )
 
 # Add lines with distinct colors and styles

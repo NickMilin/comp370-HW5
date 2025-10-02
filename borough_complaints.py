@@ -1,7 +1,9 @@
 import argparse
 import csv
 import sys
-from datetime import datetime
+import polars as pl
+from polars import DataFrame
+from datetime import datetime, timedelta
 from collections import defaultdict
 
 
@@ -18,43 +20,25 @@ def parse_args():
 
 def load_and_count(input_file, start_date, end_date):
     start_dt = datetime.strptime(start_date, "%m/%d/%Y")
-    end_dt = datetime.strptime(end_date, "%m/%d/%Y")
+    end_dt = datetime.strptime(end_date, "%m/%d/%Y") + timedelta(days=1, seconds=-1)
 
-    counts = defaultdict(int)
+    df = pl.read_csv(input_file, has_header=True, null_values=["Unkno", "Unknown"], schema_overrides={"Incident Zip": pl.Utf8})
+    df_date = df.with_columns(pl.col("Created Date").str.strptime(pl.Date, "%m/%d/%Y %I:%M:%S %p").alias("datetime_col"))
+    df_filter = df_date.filter((start_dt <= pl.col("datetime_col")) & (pl.col("datetime_col") < end_dt))
 
-    with open(input_file, newline="", encoding="utf-8") as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            created_raw = row.get("Created Date", "").split()[0]  # "MM/DD/YYYY"
-            borough = row.get("Borough", "").strip()
-            complaint = row.get("Complaint Type", "").strip()
+    df_group = df_filter.group_by(["Complaint Type", "Borough"]).len()
+    df_group.columns = ["complaint type", "borough", "count"]
+    # print(df_group.head(10))
 
-            if not created_raw or not borough or not complaint:
-                continue
-
-            try:
-                created_dt = datetime.strptime(created_raw, "%m/%d/%Y")
-            except ValueError:
-                continue
-
-            if start_dt <= created_dt <= end_dt:
-                counts[(complaint, borough)] += 1
-
-    return counts
+    return df_group
 
 
-def write_results(counts, output_file=None):
-    rows = [["complaint type", "borough", "count"]]
-    for (complaint, borough), n in sorted(counts.items()):
-        rows.append([complaint, borough, str(n)])
-
+def write_results(counts: DataFrame, output_file=None):
+    counts.group_by("complaint type")
     if output_file:
-        with open(output_file, "w", newline="", encoding="utf-8") as f:
-            writer = csv.writer(f)
-            writer.writerows(rows)
+        counts.write_csv(output_file)
     else:
-        writer = csv.writer(sys.stdout)
-        writer.writerows(rows)
+        counts.write_csv(sys.stdout)
 
 
 def main():
@@ -64,4 +48,6 @@ def main():
 
 
 if __name__ == "__main__":
+    # print(datetime.strptime("12/3/2024", "%m/%d/%Y") + timedelta(days=1, seconds=-1))
+    # print(datetime.strptime("12/3/2024 8:30:05 pm", "%m/%d/%Y %I:%M:%S %p"))
     main()
